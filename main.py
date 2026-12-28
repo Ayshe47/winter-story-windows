@@ -16,7 +16,14 @@ PASSWORD = "49"
 WIDTH = 1100
 HEIGHT = 700
 
-BASE_DIR = Path(__file__).resolve().parent
+
+def get_base_dir() -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS)
+    return Path(__file__).resolve().parent
+
+
+BASE_DIR = get_base_dir()
 
 FILES = {
     "login": "firstScreen.png",
@@ -41,6 +48,7 @@ def resolve_audio_file(filename: str) -> Path | None:
     candidates = [
         BASE_DIR / filename,
         BASE_DIR / filename.replace("а", "a"),
+        BASE_DIR / "song.wav",
         BASE_DIR / "song.m4a",
         BASE_DIR / "song.m4а",
         BASE_DIR / "song.mp3",
@@ -54,7 +62,7 @@ def resolve_audio_file(filename: str) -> Path | None:
         if path.exists() and path.is_file() and path.stat().st_size > 0:
             return path
 
-    for ext in ("*.m4a", "*.mp3", "*.wav", "*.caf"):
+    for ext in ("*.wav", "*.m4a", "*.mp3", "*.caf"):
         matches = sorted(BASE_DIR.glob(ext))
         if matches:
             return matches[0]
@@ -89,11 +97,19 @@ class MusicPlayer:
                 )
                 self.thread.start()
             elif sys.platform == "win32":
-                import winsound
-                winsound.PlaySound(
-                    path_str,
-                    winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_LOOP
-                )
+                if self.filepath.suffix.lower() == ".wav":
+                    import winsound
+                    winsound.PlaySound(
+                        path_str,
+                        winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_LOOP
+                    )
+                elif shutil.which("ffplay"):
+                    self.thread = threading.Thread(
+                        target=self._loop_cmd, args=("ffplay", path_str), daemon=True
+                    )
+                    self.thread.start()
+                else:
+                    self.running = False
             else:
                 player = "ffplay" if shutil.which("ffplay") else "mpg123"
                 self.thread = threading.Thread(
@@ -103,6 +119,7 @@ class MusicPlayer:
 
     def _loop_cmd(self, player: str, path_str: str):
         fallback_used = False
+        creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         while self.running:
             try:
                 if player == "afplay":
@@ -115,7 +132,8 @@ class MusicPlayer:
                 self.process = subprocess.Popen(
                     cmd,
                     stdout=subprocess.DEVNULL,
-                    stderr=subprocess.PIPE
+                    stderr=subprocess.PIPE,
+                    creationflags=creationflags
                 )
                 while self.running and self.process.poll() is None:
                     time.sleep(0.15)
