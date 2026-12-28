@@ -1,0 +1,64 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Build Windows app
+        shell: pwsh
+        run: |
+          $dataArgs = @(
+            "--add-data", "firstScreen.png;.",
+            "--add-data", "gamebg.png;.",
+            "--add-data", "photo.png;.",
+            "--add-data", "video.mp4;.",
+            "--add-data", "girl.png;.",
+            "--add-data", "boy.png;.",
+            "--add-data", "song.m4a;."
+          )
+          if (Test-Path "together.png") {
+            $dataArgs += @("--add-data", "together.png;.")
+          }
+          if (Test-Path "song.wav") {
+            $dataArgs += @("--add-data", "song.wav;.")
+          }
+
+          pyinstaller --noconfirm --clean --onedir --windowed `
+            --name WinterStory `
+            --collect-all customtkinter `
+            @dataArgs `
+            main.py
+
+      - name: Zip build
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist\WinterStory\*" -DestinationPath "WinterStory-windows.zip" -Force
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WinterStory-windows
+          path: WinterStory-windows.zip
